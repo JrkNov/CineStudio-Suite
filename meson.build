@@ -4,7 +4,7 @@ deps = [
   dependency('gtk4'),
   dependency('libadwaita-1'),
   dependency('gstreamer-1.0'),
-  dependency('ges-1.0'),
+  dependency('gst-editing-services-1.0'),
 ]
 
 executable('cinestudio',
