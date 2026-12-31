@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -e
-VER="${1:-0.1.0}"
+VER="${1:-0.2.1}"
 export DEBFULLNAME="JrkNov" DEBEMAIL="jrknov@github.com" VISUAL=true EDITOR=true
+mkdir -p dist
 sed -i "s/version: '[^']*'/version: '$VER'/" meson.build
 dch -v "${VER}-1" -D unstable "Release v${VER}" </dev/null || true
-dpkg-buildpackage -us -uc -b
-mkdir -p dist
-mv ../cinestudio-suite_${VER}-1_*.deb dist/
+debian/rules clean
+fakeroot debian/rules binary
 echo "SUCCESS: dist/cinestudio-suite_${VER}-1_*.deb built."

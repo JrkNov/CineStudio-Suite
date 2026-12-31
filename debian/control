@@ -2,7 +2,7 @@ Source: cinestudio-suite
 Section: video
 Priority: optional
 Maintainer: JrkNov <jrknov@github.com>
-Build-Depends: debhelper-compat (= 13), meson, ninja-build, valac, libgtk-4-dev, libadwaita-1-dev, libgstreamer1.0-dev, libges-1.0-dev
+Build-Depends: debhelper-compat (= 13), meson, ninja-build, valac, libgtk-4-dev, libadwaita-1-dev, libgstreamer1.0-dev, libges-1.0-dev, libjson-glib-dev, libsqlite3-dev, libgee-0.8-dev
 Standards-Version: 4.6.2
 
 Package: cinestudio-suite

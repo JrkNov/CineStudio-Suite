@@ -1,0 +1,3 @@
+gridview child { outline: none; border-radius: 8px; }
+gridview child:focus { outline: none; box-shadow: none; }
+.black-stage { background-color: #000000; }
