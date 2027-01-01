@@ -673,7 +673,8 @@ public class TimelineEditorView : Gtk.Box {
                 if (tr_clip != null) {
                     string tname = "crossfade";
                     foreach (var mc in project.clips) {
-                        if (Math.fabs (mc.end_sec () * Gst.SECOND - (double) tr_clip.start - (double) tr_clip.duration) < 0.2 * Gst.SECOND) {
+                        if ((double) tr_clip.start >= mc.start_sec * Gst.SECOND - 0.1 * Gst.SECOND &&
+                            (double) (tr_clip.start + tr_clip.duration) <= mc.end_sec () * Gst.SECOND + 0.1 * Gst.SECOND) {
                             tname = mc.transition_type; break;
                         }
                     }

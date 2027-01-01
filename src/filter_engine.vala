@@ -61,6 +61,12 @@ public class FilterEngine : Object {
         if (!tc.is_image) set_track_double (ges_clip, GES.TrackType.AUDIO, "volume", tc.volume);
         if (tc.track_index != 2) {
             ges_clip.add (new GES.Effect ("videoconvert"));
+            var cf = new GES.Effect ("capsfilter");
+            ges_clip.add (cf);
+            var gv_caps = Value (typeof (Gst.Caps));
+            gv_caps.set_boxed (Gst.Caps.from_string ("video/x-raw,format=RGBA"));
+            GLib.Object? c_obj; ParamSpec? c_pspec;
+            if (cf.lookup_child ("caps", out c_obj, out c_pspec) && c_pspec != null) cf.set_child_property_by_pspec (c_pspec, gv_caps);
         }
 
         var f_color = find_filter (tc, "color");
@@ -68,6 +74,7 @@ public class FilterEngine : Object {
 
         var f_fade = find_filter (tc, "fade");
         if (f_fade != null) apply_fade (ges_clip, tc, f_fade);
+        else if (tc.track_index != 2) set_track_double (ges_clip, GES.TrackType.VIDEO, "alpha", 1.0);
 
         var f_afade = find_filter (tc, "audio_fade");
         if (f_afade != null) apply_audio_fade (ges_clip, tc, f_afade);
@@ -94,7 +101,7 @@ public class FilterEngine : Object {
             var eff = child as GES.Effect;
             if (eff != null) effects.add (eff);
         }
-        int idx = (tc.track_index != 2) ? 1 : 0;
+        int idx = (tc.track_index != 2) ? 2 : 0;
 
         var f_color = find_filter (tc, "color");
         if (f_color != null && idx < effects.size) {
