@@ -29,7 +29,8 @@ public class HelpDialog : Adw.Window {
             "• S: Split selected clip at Playhead | Del: Remove (leave gap) | Shift+Del: Ripple Delete\n" +
             "• Ctrl+Z / Ctrl+Y: Undo / Redo (up to 40 steps)\n" +
             "• + Add Filter: Size/Position/Rotate (with Start → End Keyframes), Fade In/Out, Color & Light, Text Overlay\n" +
-            "• Save Project (.cinestudio): Automatically copies external files (e.g. from Downloads) into <project>_media/"));
+            "• Save Project (.cinestudio): Automatically copies external files (e.g. from Downloads) into <project>_media/\n" +
+            "• Export Video...: Render timeline to MP4 (H.264), MKV (H.265), or WebM (VP9) with GPU/CPU acceleration"));
 
         toolbar.set_content (new Gtk.ScrolledWindow () { child = box });
         set_content (toolbar);

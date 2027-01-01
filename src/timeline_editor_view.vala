@@ -104,8 +104,13 @@ public class TimelineEditorView : Gtk.Box {
         follow_btn = new Gtk.ToggleButton.with_label ("Follow") { active = true, tooltip_text = "Auto-scroll timeline with playhead" };
         var fit_b = new Gtk.Button.with_label ("Fit") { tooltip_text = "Fit entire timeline to window" };
         fit_b.clicked.connect (() => canvas.zoom_to_fit (timeline_scroll.get_width ()));
+        var exp_b = new Gtk.Button.with_label ("Export Video...") { tooltip_text = "Render timeline to MP4, MKV, or WebM" };
+        exp_b.add_css_class ("suggested-action");
+        exp_b.clicked.connect (open_export_dialog);
         bar.append (follow_btn); bar.append (zout_b); bar.append (zin_b); bar.append (fit_b);
-        Gtk.Button[] tbtns = { new_b, open_b, save_b, save_as_b, undo_b, redo_b, split_b, del_b, gap_b, paste_fx_b, aud_b, zout_b, zin_b, fit_b };
+        bar.append (new Gtk.Separator (Gtk.Orientation.VERTICAL));
+        bar.append (exp_b);
+        Gtk.Button[] tbtns = { new_b, open_b, save_b, save_as_b, undo_b, redo_b, split_b, del_b, gap_b, paste_fx_b, aud_b, zout_b, zin_b, fit_b, exp_b };
         foreach (var tb in tbtns) tb.focusable = false;
         follow_btn.focusable = false;
         return bar;
@@ -796,6 +801,16 @@ public class TimelineEditorView : Gtk.Box {
                 if (f != null && f.get_path () != null) { int cp = project.collect_external_media (f.get_path ()); project.save_to_file (f.get_path ()); update_project_title (); notify_msg (cp > 0 ? @"Project saved (copied $(cp) external media file(s))" : "Project saved"); }
             } catch (Error e) {}
         });
+    }
+
+    private void open_export_dialog () {
+        if (project.clips.size == 0) {
+            notify_msg ("Add at least one clip to the timeline before exporting");
+            return;
+        }
+        stop ();
+        var dlg = new ExportDialog (get_root () as Gtk.Window, project);
+        dlg.present ();
     }
 
     private void open_project_dialog () {

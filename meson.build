@@ -1,4 +1,4 @@
-project('cinestudio', ['c', 'vala'], version: '0.5.9', default_options: ['warning_level=2'])
+project('cinestudio', ['c', 'vala'], version: '0.6.0', default_options: ['warning_level=2'])
 
 cc = meson.get_compiler('c')
 deps = [
@@ -20,7 +20,7 @@ executable('cinestudio',
   'src/main.vala', 'src/help_dialog.vala', 'src/crash_handler.vala', 'src/config.vala', 'src/video_item.vala',
   'src/database.vala', 'src/media_scanner.vala', 'src/video_card.vala',
   'src/file_ops.vala', 'src/sidebar_view.vala', 'src/batch_rename_dialog.vala',
-  'src/library_view.vala', 'src/player_view.vala', 'src/timeline_model.vala', 'src/filter_engine.vala', 'src/filter_panel.vala', 'src/timeline_headers.vala', 'src/timeline_canvas.vala', 'src/timeline_editor_view.vala',
+  'src/library_view.vala', 'src/player_view.vala', 'src/timeline_model.vala', 'src/filter_engine.vala', 'src/filter_panel.vala', 'src/timeline_headers.vala', 'src/timeline_canvas.vala', 'src/export_dialog.vala', 'src/timeline_editor_view.vala',
   dependencies: deps,
   install: true
 )
