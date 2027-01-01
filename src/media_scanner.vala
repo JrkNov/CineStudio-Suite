@@ -59,8 +59,15 @@ public class MediaScanner : Object {
         return false;
     }
 
+    public static bool is_audio_file (string name) {
+        string low = name.down ();
+        string[] exts = { ".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac", ".opus", ".wma" };
+        foreach (string ext in exts) if (low.has_suffix (ext)) return true;
+        return false;
+    }
+
     public static bool is_media_file (string name) {
-        if (is_image_file (name)) return true;
+        if (is_image_file (name) || is_audio_file (name)) return true;
         string low = name.down ();
         string[] exts = { ".mp4", ".mkv", ".mov", ".avi", ".webm", ".mts", ".m2ts", ".m4v", ".mpg", ".mpeg" };
         foreach (string ext in exts) if (low.has_suffix (ext)) return true;
@@ -128,6 +135,15 @@ public class MediaScanner : Object {
             if (mod != null) item.recorded_at = mod.format ("%Y-%m-%d %H:%M:%S");
         } catch (Error e) {}
 
+        if (is_audio_file (item.file_name)) {
+            item.is_audio = true; item.has_audio = true; item.codec = "audio";
+            try {
+                var disc = new Gst.PbUtils.Discoverer (5 * Gst.SECOND);
+                var info = disc.discover_uri (Filename.to_uri (item.file_path));
+                item.duration_sec = (double) info.get_duration () / (double) Gst.SECOND;
+            } catch (Error e) {}
+            return;
+        }
         if (is_image_file (item.file_name)) {
             item.is_image = true; item.has_audio = false; item.codec = "image";
             try {

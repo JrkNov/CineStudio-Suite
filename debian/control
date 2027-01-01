@@ -7,6 +7,6 @@ Standards-Version: 4.6.2
 
 Package: cinestudio-suite
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}, ffmpeg, ffmpegthumbnailer, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav
+Depends: ${shlibs:Depends}, ${misc:Depends}, ffmpeg, ffmpegthumbnailer, frei0r-plugins, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav
 Description: Native Linux video library manager and simple timeline editor
  Built with Vala, GTK4, libadwaita, GStreamer Editing Services, and FFmpeg.

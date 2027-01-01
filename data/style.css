@@ -1,3 +1,21 @@
 gridview child { outline: none; border-radius: 8px; }
 gridview child:focus { outline: none; box-shadow: none; }
 .black-stage { background-color: #000000; }
+
+.monitor-frame {
+    border: 1.5px solid #5c6068;
+    background-color: #000000;
+}
+
+.keyframe-box {
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+    padding: 6px 8px;
+}
+
+.keyframe-active {
+    border: 1.5px solid #f5c211;
+    border-radius: 6px;
+    padding: 6px 8px;
+    background-color: rgba(245, 194, 17, 0.06);
+}

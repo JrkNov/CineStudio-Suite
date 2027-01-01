@@ -4,6 +4,7 @@ public class CineStudioWindow : Adw.ApplicationWindow {
     private Adw.ViewStack stack;
     private VideoLibraryView library_view;
     private VideoPlayerView player_view;
+    private TimelineEditorView editor_view;
     private Gtk.Box status_bar;
     private Gtk.ProgressBar progress_bar;
     private Gtk.Label progress_label;
@@ -20,22 +21,31 @@ public class CineStudioWindow : Adw.ApplicationWindow {
         stack = new Adw.ViewStack ();
         library_view = new VideoLibraryView ();
         player_view = new VideoPlayerView ();
-        library_view.notify_msg.connect ((m) => toast_overlay.add_toast (new Adw.Toast (m)));
+        editor_view = new TimelineEditorView ();
+        library_view.notify_msg.connect ((m) => toast_overlay.add_toast (new Adw.Toast (Markup.escape_text (m)) { timeout = 1 }));
+        editor_view.notify_msg.connect ((m) => toast_overlay.add_toast (new Adw.Toast (Markup.escape_text (m)) { timeout = 1 }));
         library_view.open_playlist_in_player.connect ((items, idx) => { stack.visible_child_name = "player"; player_view.set_playlist (items, idx); });
-        library_view.send_to_timeline.connect ((items) => { toast_overlay.add_toast (new Adw.Toast (@"Sent $(items.length) clip(s) to Timeline")); stack.visible_child_name = "editor"; });
+        library_view.send_to_timeline.connect ((items) => { editor_view.add_clips_from_library (items); toast_overlay.add_toast (new Adw.Toast (@"Added $(items.length) clip(s) to Timeline")); stack.visible_child_name = "editor"; });
         player_view.current_item_changed.connect ((it) => library_view.focus_item (it));
         player_view.toggle_fullscreen.connect (toggle_fs);
         player_view.return_to_library.connect (() => { if (fullscreened) toggle_fs (); stack.visible_child_name = "library"; });
-        player_view.send_item_to_timeline.connect ((it) => { if (fullscreened) toggle_fs (); toast_overlay.add_toast (new Adw.Toast (@"Sent $(it.file_name) to Timeline")); stack.visible_child_name = "editor"; });
+        player_view.send_item_to_timeline.connect ((it) => { if (fullscreened) toggle_fs (); editor_view.add_clips_from_library ({ it }); toast_overlay.add_toast (new Adw.Toast (@"Added $(it.file_name) to Timeline")); stack.visible_child_name = "editor"; });
         notify["fullscreened"].connect (() => { header.visible = !fullscreened; player_view.set_fullscreen_mode (fullscreened); });
         stack.notify["visible-child-name"].connect (() => {
             if (stack.visible_child_name == "player" && !player_view.has_loaded_media ()) library_view.open_current_or_first_in_player ();
             else if (stack.visible_child_name != "player") player_view.stop ();
+            if (stack.visible_child_name != "editor") editor_view.stop ();
         });
         stack.add_titled_with_icon (library_view, "library", "Video Library", "folder-videos-symbolic");
         stack.add_titled_with_icon (player_view, "player", "Video Player", "media-playback-start-symbolic");
-        stack.add_titled_with_icon (new Adw.StatusPage () { title = "Timeline Editor", description = "Next step: v0.3.0 GES Multi-Track Timeline" }, "editor", "Timeline Editor", "video-x-generic-symbolic");
-        header.set_title_widget (new Adw.ViewSwitcher () { stack = stack, policy = Adw.ViewSwitcherPolicy.WIDE });
+        stack.add_titled_with_icon (editor_view, "editor", "Timeline Editor", "video-x-generic-symbolic");
+        var title_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
+        title_box.append (new Adw.ViewSwitcher () { stack = stack, policy = Adw.ViewSwitcherPolicy.WIDE });
+        var proj_lbl = new Gtk.Label ("Untitled Project") { ellipsize = Pango.EllipsizeMode.END, max_width_chars = 28 };
+        proj_lbl.add_css_class ("dim-label");
+        title_box.append (proj_lbl);
+        editor_view.project_title_changed.connect ((t) => { proj_lbl.label = t; });
+        header.set_title_widget (title_box);
         header.pack_end (build_menu_button ());
         toolbar.add_top_bar (header);
         toolbar.set_content (stack);
@@ -43,15 +53,18 @@ public class CineStudioWindow : Adw.ApplicationWindow {
         progress_label = new Gtk.Label ("") { xalign = 0.0f };
         progress_label.add_css_class ("caption");
         progress_bar = new Gtk.ProgressBar () { hexpand = true, valign = Gtk.Align.CENTER };
-        status_bar.append (progress_label);
-        status_bar.append (progress_bar);
+        status_bar.append (progress_label); status_bar.append (progress_bar);
         toolbar.add_bottom_bar (status_bar);
         MediaScanner.on_progress = (done, total) => {
-            if (total <= 0 || done >= total) { status_bar.visible = false; }
+            if (total <= 0 || done >= total) status_bar.visible = false;
             else { status_bar.visible = true; progress_label.label = @"Thumbnails / Metadata: $(done) / $(total)"; progress_bar.fraction = (double) done / (double) total; }
         };
         FileOps.on_transfer_progress = (done, total, lbl) => {
-            if (total <= 0) { status_bar.visible = false; }
+            if (total <= 0) status_bar.visible = false;
+            else { status_bar.visible = true; progress_label.label = @"$(lbl): $(done) / $(total)"; progress_bar.fraction = (double) done / (double) total; }
+        };
+        TimelineEditorView.on_timeline_progress = (done, total, lbl) => {
+            if (total <= 0) status_bar.visible = false;
             else { status_bar.visible = true; progress_label.label = @"$(lbl): $(done) / $(total)"; progress_bar.fraction = (double) done / (double) total; }
         };
         toast_overlay.set_child (toolbar);
@@ -72,6 +85,12 @@ public class CineStudioWindow : Adw.ApplicationWindow {
         hw_sec.append ("Hardware Acceleration: Auto (GPU)", "win.hw('auto')");
         hw_sec.append ("Hardware Acceleration: CPU Only", "win.hw('cpu')");
         menu.append_section ("Processing", hw_sec);
+        var help_sec = new Menu ();
+        help_sec.append ("Keyboard Shortcuts & Help", "win.help");
+        menu.append_section (null, help_sec);
+        var act_help = new SimpleAction ("help", null);
+        act_help.activate.connect (() => { new HelpDialog (this).present (); });
+        add_action (act_help);
         var act_theme = new SimpleAction.stateful ("theme", VariantType.STRING, new Variant.string (cfg.theme));
         act_theme.activate.connect ((p) => { cfg.theme = p.get_string (); act_theme.set_state (p); cfg.save (); apply_theme (); });
         add_action (act_theme);
@@ -100,6 +119,7 @@ public class CineStudioWindow : Adw.ApplicationWindow {
     private void setup_keys () {
         var kc = new Gtk.EventControllerKey () { propagation_phase = Gtk.PropagationPhase.CAPTURE };
         kc.key_pressed.connect ((keyval, keycode, state) => {
+            if (get_focus () is Gtk.Editable) return false;
             if (keyval == Gdk.Key.F11) { toggle_fs (); return true; }
             if (stack.visible_child_name == "player") {
                 player_view.notify_activity ();
@@ -113,6 +133,18 @@ public class CineStudioWindow : Adw.ApplicationWindow {
                 if (keyval == Gdk.Key.Page_Down) { player_view.play_next (); return true; }
                 if (keyval == Gdk.Key.Left) { player_view.seek_relative (shift ? -1.0 : -5.0); return true; }
                 if (keyval == Gdk.Key.Right) { player_view.seek_relative (shift ? 1.0 : 5.0); return true; }
+            } else if (stack.visible_child_name == "editor") {
+                bool ctrl = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
+                bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
+                if (ctrl && (keyval == Gdk.Key.z || keyval == Gdk.Key.Z)) { if (shift) editor_view.redo_action (); else editor_view.undo_action (); return true; }
+                if (ctrl && (keyval == Gdk.Key.y || keyval == Gdk.Key.Y)) { editor_view.redo_action (); return true; }
+                if (keyval == Gdk.Key.space || keyval == Gdk.Key.k || keyval == Gdk.Key.K) { editor_view.toggle_play (); return true; }
+                if (keyval == Gdk.Key.j || keyval == Gdk.Key.J) { editor_view.step_preview_rate (-1); return true; }
+                if (keyval == Gdk.Key.l || keyval == Gdk.Key.L) { editor_view.step_preview_rate (1); return true; }
+                if (keyval == Gdk.Key.Left) { editor_view.seek_relative (shift ? -0.04 : -1.0); return true; }
+                if (keyval == Gdk.Key.Right) { editor_view.seek_relative (shift ? 0.04 : 1.0); return true; }
+                if (keyval == Gdk.Key.s || keyval == Gdk.Key.S) { editor_view.split_at_playhead (); return true; }
+                if (keyval == Gdk.Key.Delete) { if ((state & Gdk.ModifierType.SHIFT_MASK) != 0) editor_view.ripple_delete_selected_clip (); else editor_view.delete_selected_clip (); return true; }
             }
             return false;
         });

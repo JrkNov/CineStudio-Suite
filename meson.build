@@ -1,4 +1,4 @@
-project('cinestudio', ['c', 'vala'], version: '0.3.1', default_options: ['warning_level=2'])
+project('cinestudio', ['c', 'vala'], version: '0.5.9', default_options: ['warning_level=2'])
 
 cc = meson.get_compiler('c')
 deps = [
@@ -10,17 +10,17 @@ deps = [
   dependency('json-glib-1.0'),
   dependency('sqlite3'),
   dependency('gstreamer-1.0'),
-  dependency('gstreamer-pbutils-1.0'),
+  dependency('gstreamer-pbutils-1.0'), dependency('gstreamer-controller-1.0'),
   dependency('gst-editing-services-1.0'),
 ]
 
 install_data('data/style.css', install_dir: join_paths(get_option('datadir'), 'cinestudio'))
 
 executable('cinestudio',
-  'src/main.vala', 'src/crash_handler.vala', 'src/config.vala', 'src/video_item.vala',
+  'src/main.vala', 'src/help_dialog.vala', 'src/crash_handler.vala', 'src/config.vala', 'src/video_item.vala',
   'src/database.vala', 'src/media_scanner.vala', 'src/video_card.vala',
   'src/file_ops.vala', 'src/sidebar_view.vala', 'src/batch_rename_dialog.vala',
-  'src/library_view.vala', 'src/player_view.vala',
+  'src/library_view.vala', 'src/player_view.vala', 'src/timeline_model.vala', 'src/filter_engine.vala', 'src/filter_panel.vala', 'src/timeline_headers.vala', 'src/timeline_canvas.vala', 'src/timeline_editor_view.vala',
   dependencies: deps,
   install: true
 )

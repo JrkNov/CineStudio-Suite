@@ -142,7 +142,7 @@ public class VideoLibraryView : Gtk.Box {
                 if (FileUtils.test (full, FileTest.IS_DIR)) {
                     if (recursive) scan_dir_recursive (full, true);
                 } else if (MediaScanner.is_media_file (name)) {
-                    var it = new VideoItem () { file_path = full, folder_path = dir_path, file_name = name };
+                    var it = new VideoItem () { file_path = full, folder_path = dir_path, file_name = name, is_audio = MediaScanner.is_audio_file (name) };
                     db.load_user_fields (it);
                     if (it.id == 0) store.append (it);
                     if (it.id == 0 || !it.has_embedded_date || !it.is_image) {
@@ -161,6 +161,9 @@ public class VideoLibraryView : Gtk.Box {
         var list = db.query_folder (sidebar.current_folder, cfg.include_subfolders, sidebar.min_rating, sidebar.search_text, cfg.sort_mode);
         store.remove_all ();
         foreach (var it in list) store.append (it);
+        if (store.get_n_items () > 0 && selection.get_selection ().is_empty ()) {
+            selection.select_item (0, true);
+        }
     }
 
     private void setup_shortcuts () {
@@ -439,7 +442,7 @@ public class VideoLibraryView : Gtk.Box {
 
     private void update_inspector (VideoItem it) {
         tags_entry.text = it.tags;
-        string aud = it.is_image ? "Static Image" : (it.has_audio ? "Yes" : "No audio");
+        string aud = (it.is_audio || MediaScanner.is_audio_file (it.file_name)) ? "Audio Track" : (it.is_image ? "Static Image" : (it.has_audio ? "Yes" : "No audio"));
         string rec = "";
         if (it.recorded_at != "") {
             string src_lbl = it.has_embedded_date ? "Metadata" : "File time";
@@ -455,7 +458,19 @@ public class VideoLibraryView : Gtk.Box {
         if (it == null) return;
         current_item = it;
         stop_preview ();
-        if (it.is_image) {
+        if (it.is_audio || MediaScanner.is_audio_file (it.file_name)) {
+            preview_frame.ratio = 16.0f / 9.0f;
+            preview_stack.visible_child_name = "image";
+            var surf = new Cairo.ImageSurface (Cairo.Format.ARGB32, 640, 360);
+            var cr = new Cairo.Context (surf);
+            cr.set_source_rgb (0.12, 0.34, 0.28); cr.rectangle (0, 0, 640, 360); cr.fill ();
+            cr.set_source_rgba (1, 1, 1, 0.92);
+            cr.select_font_face ("Sans", Cairo.FontSlant.NORMAL, Cairo.FontWeight.BOLD);
+            cr.set_font_size (130);
+            cr.move_to (270, 225); cr.show_text ("♫");
+            var pb = Gdk.pixbuf_get_from_surface (surf, 0, 0, 640, 360);
+            if (pb != null) preview_image.set_paintable (Gdk.Texture.for_pixbuf (pb));
+        } else if (it.is_image) {
             preview_stack.visible_child_name = "image";
             try {
                 var pb = new Gdk.Pixbuf.from_file (it.file_path).apply_embedded_orientation ();

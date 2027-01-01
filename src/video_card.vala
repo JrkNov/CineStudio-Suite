@@ -66,11 +66,20 @@ public class VideoCardWidget : Gtk.Box {
     private void draw_overlay (Gtk.DrawingArea area, Cairo.Context cr, int w, int h) {
         if (item == null) return;
         double lx = 6;
-        if (!item.is_image && !item.has_audio) { draw_pill (cr, lx, 6, 46, 18, "MUTE", true); lx += 50; }
+        bool is_aud = item.is_audio || MediaScanner.is_audio_file (item.file_name);
+        if (is_aud) {
+            cr.set_source_rgb (0.12, 0.34, 0.28); cr.rectangle (0, 0, w, h); cr.fill ();
+            cr.set_source_rgba (1, 1, 1, 0.85);
+            cr.select_font_face ("Sans", Cairo.FontSlant.NORMAL, Cairo.FontWeight.BOLD);
+            cr.set_font_size (42);
+            cr.move_to (w * 0.5 - 15, h * 0.5 + 14);
+            cr.show_text ("♫");
+            draw_pill (cr, lx, 6, 52, 18, "AUDIO", false); lx += 56;
+        } else if (!item.is_image && !item.has_audio) { draw_pill (cr, lx, 6, 46, 18, "MUTE", true); lx += 50; }
         if (item.has_embedded_date) { draw_pill (cr, lx, 6, 40, 18, item.is_image ? "EXIF" : "REC", false); }
         string res = item.format_resolution_badge ();
         if (res != "") draw_pill (cr, w - 48, 6, 42, 18, res, false);
-        if (item.duration_sec > 0) draw_pill (cr, w - 58, h - 24, 52, 18, item.format_duration (), false);
+        if (item.duration_sec > 0) draw_pill (cr, w - 58, h - 24, 52, 18, (item.is_audio || MediaScanner.is_audio_file (item.file_name)) ? "%02d:%02d".printf ((int) item.duration_sec / 60, (int) item.duration_sec % 60) : item.format_duration (), false);
         for (int i = 0; i < 5; i++) {
             double sx = 8 + i * 18, sy = h - 8;
             string glyph = (i < item.rating) ? "★" : "☆";
