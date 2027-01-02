@@ -1,5 +1,7 @@
 public class CineStudioWindow : Adw.ApplicationWindow {
     private Adw.ToastOverlay toast_overlay;
+    private Adw.Toast? active_toast = null;
+    private void push_toast (string m) { if (active_toast != null) active_toast.dismiss (); active_toast = new Adw.Toast (Markup.escape_text (m)) { timeout = 1 }; toast_overlay.add_toast (active_toast); }
     private Adw.HeaderBar header;
     private Adw.ViewStack stack;
     private VideoLibraryView library_view;
@@ -10,9 +12,9 @@ public class CineStudioWindow : Adw.ApplicationWindow {
     private Gtk.Label progress_label;
 
     public CineStudioWindow (Adw.Application app) {
-        Object (application: app, title: "CineStudio", default_width: 1360, default_height: 840);
-        set_size_request (1100, 680);
-        maximize ();
+        Object (application: app, title: "CineStudio", default_width: 980, default_height: 620);
+        set_size_request (860, 540);
+        Timeout.add (280, () => { maximize (); return false; });
         load_css ();
         apply_theme ();
         toast_overlay = new Adw.ToastOverlay ();
@@ -23,7 +25,7 @@ public class CineStudioWindow : Adw.ApplicationWindow {
         player_view = new VideoPlayerView ();
         editor_view = new TimelineEditorView ();
         library_view.notify_msg.connect ((m) => toast_overlay.add_toast (new Adw.Toast (Markup.escape_text (m)) { timeout = 1 }));
-        editor_view.notify_msg.connect ((m) => toast_overlay.add_toast (new Adw.Toast (Markup.escape_text (m)) { timeout = 1 }));
+        editor_view.notify_msg.connect ((m) => push_toast (m));
         library_view.open_playlist_in_player.connect ((items, idx) => { stack.visible_child_name = "player"; player_view.set_playlist (items, idx); });
         library_view.send_to_timeline.connect ((items) => { editor_view.add_clips_from_library (items); toast_overlay.add_toast (new Adw.Toast (@"Added $(items.length) clip(s) to Timeline")); stack.visible_child_name = "editor"; });
         player_view.current_item_changed.connect ((it) => library_view.focus_item (it));

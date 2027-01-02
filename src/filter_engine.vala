@@ -1,4 +1,60 @@
 public class FilterEngine : Object {
+
+    public static string transition_label (string tid) {
+        if (tid == "wipe_lr") return "Wipe L->R";
+        if (tid == "wipe_rl") return "Wipe R->L";
+        if (tid == "wipe_tb") return "Wipe T->B";
+        if (tid == "wipe_bt") return "Wipe B->T";
+        if (tid == "iris") return "Box Iris";
+        if (tid == "clock") return "Clock";
+        return "Crossfade";
+    }
+
+    public static void configure_transitions (GES.Timeline tl, TimelineProject proj) {
+        foreach (var layer in tl.get_layers ()) {
+            foreach (var gc in layer.get_clips ()) {
+                var tr_clip = gc as GES.TransitionClip;
+                if (tr_clip == null) continue;
+                string tname = "crossfade";
+                double tr_s = (double) tr_clip.start / Gst.SECOND;
+                double tr_e = (double) (tr_clip.start + tr_clip.duration) / Gst.SECOND;
+                foreach (var mc in proj.clips) {
+                    if (mc.track_index == 2) continue;
+                    if (tr_s >= mc.start_sec - 0.15 && tr_e <= mc.end_sec () + 0.15) {
+                        if (mc.transition_type != "" && mc.transition_type != "crossfade") { tname = mc.transition_type; break; }
+                        tname = mc.transition_type;
+                    }
+                }
+                var vtype = GES.VideoStandardTransitionType.CROSSFADE;
+                if (tname == "wipe_lr") vtype = GES.VideoStandardTransitionType.BAR_WIPE_LR;
+                else if (tname == "wipe_rl") vtype = GES.VideoStandardTransitionType.BARNDOOR_V;
+                else if (tname == "wipe_tb") vtype = GES.VideoStandardTransitionType.BAR_WIPE_TB;
+                else if (tname == "wipe_bt") vtype = GES.VideoStandardTransitionType.BARNDOOR_H;
+                else if (tname == "iris") vtype = GES.VideoStandardTransitionType.BOX_WIPE_TL;
+                else if (tname == "clock") vtype = GES.VideoStandardTransitionType.CLOCK_CW12;
+                tr_clip.vtype = vtype;
+            }
+        }
+        tl.commit ();
+    }
+
+    public static TimelineClip? find_next_on_track (TimelineProject proj, TimelineClip clip) {
+        TimelineClip? best = null;
+        foreach (var c in proj.clips) {
+            if (c != clip && c.track_index == clip.track_index && c.start_sec > clip.start_sec + 0.05) {
+                if (best == null || c.start_sec < best.start_sec) best = c;
+            }
+        }
+        return best;
+    }
+
+    public static TimelineClip? find_overlapping_partner (TimelineProject proj, TimelineClip clip) {
+        foreach (var oc in proj.clips) {
+            if (oc != clip && oc.track_index == clip.track_index &&
+                double.min (clip.end_sec (), oc.end_sec ()) > double.max (clip.start_sec, oc.start_sec) + 0.05) return oc;
+        }
+        return null;
+    }
     private static string f_str (double v) {
         return "%.4f".printf (v).replace (",", ".");
     }
@@ -52,7 +108,7 @@ public class FilterEngine : Object {
         } else { base_w = (double) pw; base_h = (double) ph; }
     }
 
-    private static ClipFilter? find_filter (TimelineClip tc, string ftype) {
+    public static ClipFilter? find_filter (TimelineClip tc, string ftype) {
         foreach (var f in tc.filters) if (f.enabled && f.filter_type == ftype) return f;
         return null;
     }
@@ -60,7 +116,14 @@ public class FilterEngine : Object {
     public static void apply_clip_filters (GES.UriClip ges_clip, TimelineClip tc, int proj_w = 1920, int proj_h = 1080) {
         if (!tc.is_image) set_track_double (ges_clip, GES.TrackType.AUDIO, "volume", tc.volume);
         if (tc.track_index != 2) {
-            set_track_int (ges_clip, GES.TrackType.VIDEO, "scale-method", 1);
+            set_track_int (ges_clip, GES.TrackType.VIDEO, "scale-method", 2);
+            ges_clip.add (new GES.Effect ("videoconvert"));
+            var cf = new GES.Effect ("capsfilter");
+            ges_clip.add (cf);
+            var gv_caps = Value (typeof (Gst.Caps));
+            gv_caps.set_boxed (Gst.Caps.from_string ("video/x-raw,format=RGBA"));
+            GLib.Object? c_obj; ParamSpec? c_pspec;
+            if (cf.lookup_child ("caps", out c_obj, out c_pspec) && c_pspec != null) cf.set_child_property_by_pspec (c_pspec, gv_caps);
         }
 
         var f_color = find_filter (tc, "color");
@@ -74,8 +137,8 @@ public class FilterEngine : Object {
         if (f_afade != null) apply_audio_fade (ges_clip, tc, f_afade);
 
         var f_trans = find_filter (tc, "transform");
-        if (f_trans != null) apply_transform (ges_clip, tc, f_trans, proj_w, proj_h);
-        else if (tc.is_image && tc.orig_w > 0 && tc.orig_h > 0) {
+        if (f_trans != null && !(tc.is_image && f_trans.animated && ges_clip.get_data<bool> ("baked_kb"))) apply_transform (ges_clip, tc, f_trans, proj_w, proj_h);
+        else if (tc.is_image && !ges_clip.get_data<bool> ("baked_kb") && tc.orig_w > 0 && tc.orig_h > 0) {
             double bw, bh;
             compute_base_fit (tc, proj_w, proj_h, out bw, out bh);
             int w0 = (int) Math.round (bw), h0 = (int) Math.round (bh);
@@ -95,7 +158,8 @@ public class FilterEngine : Object {
             var eff = child as GES.Effect;
             if (eff != null) effects.add (eff);
         }
-        int idx = 0;
+        int idx = (tc.track_index != 2) ? 2 : 0;
+        if (tc.track_index != 2 && find_filter (tc, "fade") != null) idx++;
 
         var f_color = find_filter (tc, "color");
         if (f_color != null && idx + 2 < effects.size) {
@@ -114,7 +178,7 @@ public class FilterEngine : Object {
             double bw, bh;
             compute_base_fit (tc, proj_w, proj_h, out bw, out bh);
             double z1 = (f_trans.val1 >= 0.2) ? f_trans.val1 : 1.0;
-            int w1 = (int) Math.round (bw * z1), h1 = (int) Math.round (bh * z1);
+            int w1 = (int) (Math.round (bw * z1 * 0.5) * 2), h1 = (int) (Math.round (bh * z1 * 0.5) * 2);
             int x1 = (int) Math.round ((proj_w - w1) * 0.5 + f_trans.val2 * (proj_w / 1920.0));
             int y1 = (int) Math.round ((proj_h - h1) * 0.5 + f_trans.val3 * (proj_h / 1080.0));
             if (Math.fabs (f_trans.val4) > 0.1 || (f_trans.animated && Math.fabs (f_trans.end_val4) > 0.1)) {
@@ -131,7 +195,7 @@ public class FilterEngine : Object {
                 set_track_int (ges_clip, GES.TrackType.VIDEO, "height", h1);
             } else {
                 double z2 = (f_trans.end_val1 >= 0.2) ? f_trans.end_val1 : 1.0;
-                int w2 = (int) Math.round (bw * z2), h2 = (int) Math.round (bh * z2);
+                int w2 = (int) (Math.round (bw * z2 * 0.5) * 2), h2 = (int) (Math.round (bh * z2 * 0.5) * 2);
                 int x2 = (int) Math.round ((proj_w - w2) * 0.5 + f_trans.end_val2 * (proj_w / 1920.0));
                 int y2 = (int) Math.round ((proj_h - h2) * 0.5 + f_trans.end_val3 * (proj_h / 1080.0));
                 Gst.ClockTime dur = (Gst.ClockTime) (tc.duration_sec * Gst.SECOND);
@@ -211,7 +275,7 @@ public class FilterEngine : Object {
         double bw, bh;
         compute_base_fit (tc, pw, ph, out bw, out bh);
         double z1 = (f.val1 >= 0.2) ? f.val1 : 1.0;
-        int w1 = (int) Math.round (bw * z1), h1 = (int) Math.round (bh * z1);
+        int w1 = (int) (Math.round (bw * z1 * 0.5) * 2), h1 = (int) (Math.round (bh * z1 * 0.5) * 2);
         int x1 = (int) Math.round ((pw - w1) * 0.5 + f.val2 * (pw / 1920.0));
         int y1 = (int) Math.round ((ph - h1) * 0.5 + f.val3 * (ph / 1080.0));
 
@@ -229,11 +293,10 @@ public class FilterEngine : Object {
         }
 
         double z2 = (f.end_val1 >= 0.2) ? f.end_val1 : 1.0;
-        int w2 = (int) Math.round (bw * z2), h2 = (int) Math.round (bh * z2);
+        int w2 = (int) (Math.round (bw * z2 * 0.5) * 2), h2 = (int) (Math.round (bh * z2 * 0.5) * 2);
         int x2 = (int) Math.round ((pw - w2) * 0.5 + f.end_val2 * (pw / 1920.0));
         int y2 = (int) Math.round ((ph - h2) * 0.5 + f.end_val3 * (ph / 1080.0));
         Gst.ClockTime dur = (Gst.ClockTime) (tc.duration_sec * Gst.SECOND);
-
         bind_track_int_pspec (ges_clip, GES.TrackType.VIDEO, "posx", x1, x2, dur);
         bind_track_int_pspec (ges_clip, GES.TrackType.VIDEO, "posy", y1, y2, dur);
         bind_track_int_pspec (ges_clip, GES.TrackType.VIDEO, "width", w1, w2, dur);
@@ -267,18 +330,21 @@ public class FilterEngine : Object {
         Gst.ClockTime t_in = (Gst.ClockTime) (fin * Gst.SECOND);
         Gst.ClockTime t_out = (Gst.ClockTime) ((tc.duration_sec - fout) * Gst.SECOND);
 
+        if (tc.track_index != 2) {
+            var aeff = new GES.Effect ("alpha");
+            ges_clip.add (aeff);
+            var acs = new Gst.Controller.InterpolationControlSource ();
+            acs.mode = Gst.Controller.InterpolationMode.LINEAR;
+            acs.set (0, fin > 0.05 ? 0.0 : 1.0);
+            if (fin > 0.05) acs.set (t_in, 1.0);
+            if (fout > 0.05) acs.set (t_out, 1.0);
+            acs.set (dur, fout > 0.05 ? 0.0 : 1.0);
+            aeff.set_control_source (acs, "alpha", "direct");
+        }
         foreach (var child in ges_clip.get_children (false)) {
             var track_el = child as GES.TrackElement;
             if (track_el == null) continue;
-            if (track_el.get_track_type () == GES.TrackType.VIDEO) {
-                var acs = new Gst.Controller.InterpolationControlSource ();
-                acs.mode = Gst.Controller.InterpolationMode.LINEAR;
-                acs.set (0, fin > 0.05 ? 0.0 : 1.0);
-                if (fin > 0.05) acs.set (t_in, 1.0);
-                if (fout > 0.05) acs.set (t_out, 1.0);
-                acs.set (dur, fout > 0.05 ? 0.0 : 1.0);
-                track_el.set_control_source (acs, "alpha", "direct");
-            } else if (track_el.get_track_type () == GES.TrackType.AUDIO && !tc.is_image) {
+            if (track_el.get_track_type () == GES.TrackType.AUDIO && !tc.is_image) {
                 var vcs = new Gst.Controller.InterpolationControlSource ();
                 vcs.mode = Gst.Controller.InterpolationMode.LINEAR;
                 double base_v = (tc.volume / 10.0).clamp (0.0, 1.0);
@@ -372,6 +438,8 @@ public class FilterEngine : Object {
                     set_track_int (tc_img, GES.TrackType.VIDEO, "posy", 0);
                     set_track_int (tc_img, GES.TrackType.VIDEO, "width", proj_w);
                     set_track_int (tc_img, GES.TrackType.VIDEO, "height", proj_h);
+                    var f_fade = find_filter (c, "fade");
+                    if (f_fade != null) apply_fade (tc_img, c, f_fade);
                 }
             } catch (Error e) {}
         }

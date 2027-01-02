@@ -302,7 +302,14 @@ public class ExportDialog : Adw.Window {
         foreach (var c in project.clips) {
             if (!FileUtils.test (c.file_path, FileTest.EXISTS)) continue;
             try {
-                string uri = Filename.to_uri (c.file_path);
+                string exp_p = c.file_path;
+                bool baked = false;
+                var f_tr = FilterEngine.find_filter (c, "transform");
+                if (c.is_image && f_tr != null && f_tr.enabled && f_tr.animated) {
+                    string? kb_p = ProxyManager.render_animated_photo_video (c, f_tr, w, h, fps);
+                    if (kb_p != null) { exp_p = kb_p; baked = true; }
+                }
+                string uri = Filename.to_uri (exp_p);
                 GES.UriClip? clip = null;
                 try {
                     var asset = new GES.UriClipAsset.request_sync (uri);
@@ -316,32 +323,13 @@ public class ExportDialog : Adw.Window {
                 if (c.track_index == 0) l_v2.add_clip (clip);
                 else if (c.track_index == 2) l_a1.add_clip (clip);
                 else l_v1.add_clip (clip);
+                if (baked) clip.set_data<bool> ("baked_kb", true);
                 FilterEngine.apply_clip_filters (clip, c, w, h);
             } catch (Error e) {}
         }
         render_tl.commit ();
 
-        foreach (var layer in layers) {
-            foreach (var gc in layer.get_clips ()) {
-                var tr_clip = gc as GES.TransitionClip;
-                if (tr_clip != null) {
-                    string tname = "crossfade";
-                    foreach (var mc in project.clips) {
-                        if ((double) tr_clip.start >= mc.start_sec * Gst.SECOND - 0.1 * Gst.SECOND &&
-                            (double) (tr_clip.start + tr_clip.duration) <= mc.end_sec () * Gst.SECOND + 0.1 * Gst.SECOND) {
-                            tname = mc.transition_type; break;
-                        }
-                    }
-                    var vtype = GES.VideoStandardTransitionType.CROSSFADE;
-                    if (tname == "wipe_lr") vtype = GES.VideoStandardTransitionType.BAR_WIPE_LR;
-                    else if (tname == "wipe_tb") vtype = GES.VideoStandardTransitionType.BAR_WIPE_TB;
-                    else if (tname == "iris") vtype = GES.VideoStandardTransitionType.BOX_WIPE_TL;
-                    else if (tname == "clock") vtype = GES.VideoStandardTransitionType.CLOCK_CW12;
-                    tr_clip.vtype = vtype;
-                }
-            }
-        }
-
+        FilterEngine.configure_transitions (render_tl, project);
         render_pipe = new GES.Pipeline ();
         render_pipe.set_timeline (render_tl);
         try {

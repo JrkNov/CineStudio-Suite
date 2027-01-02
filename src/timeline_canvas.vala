@@ -4,7 +4,7 @@ public class TimelineCanvas : Gtk.DrawingArea {
     public Gee.HashSet<TimelineClip> selected_clips = new Gee.HashSet<TimelineClip> ();
     public double playhead_sec = 0.0;
     public double px_per_sec = 36.0;
-    private const double RULER_H = 26.0;
+    private const double RULER_H = 32.0;
     private const double TRACK_H = 58.0;
     private Gee.HashMap<string, Gdk.Pixbuf?> thumb_cache = new Gee.HashMap<string, Gdk.Pixbuf?> ();
 
@@ -15,10 +15,15 @@ public class TimelineCanvas : Gtk.DrawingArea {
     private double orig_in_sec = 0.0;
     private double orig_dur_sec = 0.0;
     private double snap_line_sec = -1.0;
+    private double insert_line_sec = -1.0;
+    private Gee.HashMap<TimelineClip, double?> orig_s_map = new Gee.HashMap<TimelineClip, double?> ();
+    private Gee.HashMap<TimelineClip, double?> orig_e_map = new Gee.HashMap<TimelineClip, double?> ();
+    private double hover_x = 200.0;
 
     public signal void seek_requested (double sec);
     public signal void horizontal_scroll_requested (double delta_px);
     public signal void selection_changed (TimelineClip? clip);
+    public signal void transition_clicked (TimelineClip left_clip, TimelineClip right_clip);
     public signal void clip_geometry_changed (TimelineClip clip);
     public signal void timeline_modified ();
     public signal void context_menu_requested (TimelineClip clip, double x, double y);
@@ -93,6 +98,7 @@ public class TimelineCanvas : Gtk.DrawingArea {
     private void setup_interactions () {
         var motion = new Gtk.EventControllerMotion ();
         motion.motion.connect ((x, y) => {
+            hover_x = x;
             int edge;
             var hit = hit_test_clip (x, y, out edge);
             if (hit != null && (edge == 1 || edge == 2)) set_cursor_from_name ("ew-resize");
@@ -124,13 +130,22 @@ public class TimelineCanvas : Gtk.DrawingArea {
         });
         add_controller (rmb);
 
-        var scroll = new Gtk.EventControllerScroll (Gtk.EventControllerScrollFlags.BOTH_AXES);
+        var scroll = new Gtk.EventControllerScroll (Gtk.EventControllerScrollFlags.BOTH_AXES) { propagation_phase = Gtk.PropagationPhase.CAPTURE };
         scroll.scroll.connect ((dx, dy) => {
             var st = scroll.get_current_event_state ();
             if ((st & Gdk.ModifierType.CONTROL_MASK) != 0) {
-                px_per_sec = (px_per_sec * (dy < 0 ? 1.2 : 0.83)).clamp (18.0, 220.0);
-                update_canvas_width ();
+                var vp = get_parent () as Gtk.Viewport;
+                var adj = (vp != null) ? vp.hadjustment : null;
+                double anchor_sec = hover_x / px_per_sec;
+                double rel_x = (adj != null) ? (hover_x - adj.value) : 200.0;
+                px_per_sec = (px_per_sec * (dy < 0 ? 1.25 : 0.8)).clamp (10.0, 220.0);
+                int nw = int.max (700, (int) ((project.total_duration () + 10.0) * px_per_sec));
+                set_size_request (nw, (int) (RULER_H + 3 * TRACK_H + 12));
                 queue_draw ();
+                if (adj != null) {
+                    adj.set_upper (double.max (adj.page_size, (double) nw));
+                    adj.set_value ((anchor_sec * px_per_sec - rel_x).clamp (0.0, double.max (0.0, (double) nw - adj.page_size)));
+                }
                 return true;
             }
             double delta = (Math.fabs (dx) > Math.fabs (dy)) ? dx : dy;
@@ -160,6 +175,18 @@ public class TimelineCanvas : Gtk.DrawingArea {
             var st = drag.get_current_event_state ();
             bool ctrl = (st & Gdk.ModifierType.CONTROL_MASK) != 0;
             bool shift = (st & Gdk.ModifierType.SHIFT_MASK) != 0;
+            if (hit != null && !ctrl && !shift) {
+                var partner = FilterEngine.find_overlapping_partner (project, hit);
+                if (partner != null) {
+                    var lc = (hit.start_sec <= partner.start_sec) ? hit : partner;
+                    var rc = (lc == hit) ? partner : hit;
+                    double cs = x / px_per_sec;
+                    if (cs >= rc.start_sec && cs <= double.min (lc.end_sec (), rc.end_sec ())) {
+                        selected_clips.clear (); selected_clips.add (lc); selected_clip = lc;
+                        selection_changed (lc); queue_draw (); transition_clicked (lc, rc); return;
+                    }
+                }
+            }
             if (hit != null) {
                 if (ctrl) {
                     if (selected_clips.contains (hit)) selected_clips.remove (hit);
@@ -181,6 +208,7 @@ public class TimelineCanvas : Gtk.DrawingArea {
             }
             if (hit != null) {
                 orig_start_sec = hit.start_sec; orig_in_sec = hit.in_point_sec; orig_dur_sec = hit.duration_sec;
+                orig_s_map.clear (); orig_e_map.clear (); foreach (var c in project.clips) { orig_s_map[c] = c.start_sec; orig_e_map[c] = c.end_sec (); }
                 drag_mode = (edge == 1) ? 3 : ((edge == 2) ? 4 : 2);
             } else {
                 drag_mode = 0;
@@ -213,6 +241,9 @@ public class TimelineCanvas : Gtk.DrawingArea {
                     if (oy < -TRACK_H * 0.5) selected_clip.track_index = 0;
                     else if (oy > TRACK_H * 0.5) selected_clip.track_index = 1;
                 }
+                if (selected_clip.track_index == 1) {
+                    insert_line_sec = selected_clip.start_sec;
+                } else { insert_line_sec = -1.0; }
             } else if (drag_mode == 3 && selected_clip != null) {
                 double max_trim = orig_dur_sec - 0.2;
                 double min_trim = selected_clip.is_image ? -orig_start_sec : -(orig_in_sec / selected_clip.speed);
@@ -235,13 +266,86 @@ public class TimelineCanvas : Gtk.DrawingArea {
             queue_draw ();
         });
         drag.drag_end.connect ((ox, oy) => {
+            if (drag_mode == 2 && drag_moved && selected_clip != null && selected_clip.track_index == 1) {
+                magnetic_reorder_v1 (selected_clip, selected_clip.start_sec);
+            }
             snap_line_sec = -1.0;
+            insert_line_sec = -1.0;
             if (drag_mode >= 2 && drag_moved) { update_canvas_width (); timeline_modified (); }
             drag_mode = 0;
             drag_moved = false;
             queue_draw ();
         });
         add_controller (drag);
+    }
+
+    private void magnetic_reorder_v1 (TimelineClip dragged, double drop_sec) {
+        var others = new Gee.ArrayList<TimelineClip> ();
+        foreach (var c in project.clips) if (c != dragged && c.track_index == 1) others.add (c);
+        others.sort ((a, b) => {
+            double sa = orig_s_map.has_key (a) ? orig_s_map[a] : a.start_sec;
+            double sb = orig_s_map.has_key (b) ? orig_s_map[b] : b.start_sec;
+            return (sa < sb) ? -1 : (sa > sb ? 1 : 0);
+        });
+
+        // 1. Compact remaining clips on V1 and preserve only untouched transitions
+        var kept_ov = new Gee.HashMap<TimelineClip, double?> ();
+        double cur = 0.0;
+        for (int i = 0; i < others.size; i++) {
+            var c = others[i];
+            double ov = 0.0;
+            if (i > 0) {
+                double pe = orig_e_map.has_key (others[i - 1]) ? orig_e_map[others[i - 1]] : others[i - 1].end_sec ();
+                double cs = orig_s_map.has_key (c) ? orig_s_map[c] : c.start_sec;
+                if (pe > cs + 0.05 && pe < cs + c.duration_sec * 0.8) {
+                    ov = pe - cs;
+                    kept_ov[c] = ov;
+                } else {
+                    others[i - 1].transition_type = "crossfade";
+                    c.transition_type = "crossfade";
+                }
+            }
+            c.start_sec = double.max (0.0, cur - ov);
+            cur = c.end_sec ();
+        }
+
+        // 2. Find insertion index and optional left-side transition overlap
+        int ins_idx = others.size;
+        double left_ov = 0.0;
+        for (int i = 0; i < others.size; i++) {
+            var target = others[i];
+            double ov_zone = double.min (2.5, double.min (target.duration_sec * 0.45, dragged.duration_sec * 0.45));
+            if (drop_sec >= target.end_sec () - ov_zone && drop_sec < target.end_sec () - 0.15) {
+                ins_idx = i + 1;
+                left_ov = (target.end_sec () - drop_sec).clamp (0.2, ov_zone);
+                break;
+            }
+            if (drop_sec < target.start_sec + target.duration_sec * 0.5) {
+                ins_idx = i;
+                break;
+            }
+        }
+
+        // 3. Insert dragged clip: allow transition only with left neighbor, clean cut on right
+        dragged.track_index = 1;
+        dragged.transition_type = "crossfade";
+        if (ins_idx > 0) {
+            others[ins_idx - 1].transition_type = "crossfade";
+            if (left_ov >= 0.2) kept_ov[dragged] = left_ov;
+        }
+        if (ins_idx < others.size) {
+            others[ins_idx].transition_type = "crossfade";
+            kept_ov.unset (others[ins_idx]);
+        }
+        others.insert (ins_idx, dragged);
+
+        double t = 0.0;
+        for (int i = 0; i < others.size; i++) {
+            var c = others[i];
+            double ov = (i > 0 && kept_ov.has_key (c)) ? kept_ov[c] : 0.0;
+            c.start_sec = double.max (0.0, t - ov);
+            t = c.end_sec ();
+        }
     }
 
     public void update_canvas_width () {
@@ -340,30 +444,55 @@ public class TimelineCanvas : Gtk.DrawingArea {
                 cr.set_source_rgb (0.1, 0.1, 0.1); cr.set_font_size (9);
                 cr.move_to (cx + cw - 21, cy + 13); cr.show_text ("FX");
             }
-            if (c == selected_clip || selected_clips.contains (c)) {
-                cr.set_source_rgb (1.0, 0.80, 0.15); cr.set_line_width (c == selected_clip ? 2.4 : 1.6);
-                cr.rectangle (cx, cy, cw, ch); cr.stroke ();
-            }
+
         }
 
         for (int i = 0; i < project.clips.size; i++) {
             for (int j = i + 1; j < project.clips.size; j++) {
                 var a = project.clips[i], b = project.clips[j];
                 if (a.track_index != b.track_index) continue;
+                if (drag_mode == 2 && drag_moved && selected_clip != null && selected_clip.track_index == 1) {
+                    var left_c = (a.start_sec <= b.start_sec) ? a : b;
+                    if (left_c == selected_clip) continue;
+                }
                 double ov_s = double.max (a.start_sec, b.start_sec);
                 double ov_e = double.min (a.end_sec (), b.end_sec ());
                 if (ov_e > ov_s + 0.05) {
                     double x1 = ov_s * px_per_sec, x2 = ov_e * px_per_sec;
                     double cy = RULER_H + a.track_index * TRACK_H + 4, ch = TRACK_H - 10;
-                    cr.set_source_rgba (1.0, 0.85, 0.2, 0.35);
+                    cr.set_source_rgba (0.58, 0.34, 0.92, 0.55);
                     cr.rectangle (x1, cy, x2 - x1, ch); cr.fill ();
-                    cr.set_source_rgba (1.0, 0.9, 0.3, 0.95); cr.set_line_width (1.5);
+                    cr.set_source_rgba (0.96, 0.82, 0.25, 0.95); cr.set_line_width (1.6);
                     cr.move_to (x1, cy); cr.line_to (x2, cy + ch);
                     cr.move_to (x1, cy + ch); cr.line_to (x2, cy); cr.stroke ();
+                    double ow = x2 - x1;
+                    if (ow >= 34.0) {
+                        cr.save ();
+                        cr.rectangle (x1 + 1, cy + 1, ow - 2, ch - 2);
+                        cr.clip ();
+                        string tlbl = (ow >= 88.0) ? "%s %.1fs".printf (FilterEngine.transition_label (a.transition_type), ov_e - ov_s) : "%.1fs".printf (ov_e - ov_s);
+                        cr.set_source_rgba (0.12, 0.08, 0.22, 0.90);
+                        cr.rectangle (x1 + 2, cy + ch - 17, ow - 4, 15); cr.fill ();
+                        cr.set_source_rgba (1.0, 0.95, 0.75, 1.0);
+                        cr.select_font_face ("Sans", Cairo.FontSlant.NORMAL, Cairo.FontWeight.BOLD);
+                        cr.set_font_size (9.5); cr.move_to (x1 + 4, cy + ch - 6); cr.show_text (tlbl);
+                        cr.restore ();
+                    }
                 }
             }
         }
 
+        foreach (var sc in selected_clips) {
+            double sx = sc.start_sec * px_per_sec, sw = double.max (6.0, sc.duration_sec * px_per_sec);
+            double sy = RULER_H + sc.track_index * TRACK_H + 4, sh = TRACK_H - 10;
+            cr.set_source_rgb (1.0, 0.85, 0.2); cr.set_line_width (1.8);
+            cr.rectangle (sx + 1.0, sy + 1.0, sw - 2.0, sh - 2.0); cr.stroke ();
+        }
+        if (insert_line_sec >= 0.0) {
+            double ix = insert_line_sec * px_per_sec;
+            cr.set_source_rgba (0.20, 0.92, 0.45, 0.95); cr.set_line_width (2.5);
+            cr.move_to (ix, RULER_H + TRACK_H); cr.line_to (ix, RULER_H + 2 * TRACK_H); cr.stroke ();
+        }
         if (snap_line_sec >= 0.0) {
             double sx = snap_line_sec * px_per_sec;
             cr.set_source_rgba (1.0, 0.85, 0.1, 0.9); cr.set_line_width (1.5);

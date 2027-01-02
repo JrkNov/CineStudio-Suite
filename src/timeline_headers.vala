@@ -1,9 +1,9 @@
 public class TimelineHeadersWidget : Gtk.DrawingArea {
-    private const double RULER_H = 26.0;
+    private const double RULER_H = 32.0;
     private const double TRACK_H = 58.0;
 
     public TimelineHeadersWidget () {
-        set_size_request (92, (int) (RULER_H + 3 * TRACK_H + 12));
+        set_size_request (134, (int) (RULER_H + 3 * TRACK_H + 12));
         set_draw_func (on_draw);
     }
 

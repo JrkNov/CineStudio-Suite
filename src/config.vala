@@ -8,6 +8,8 @@ public class AppConfig : Object {
     public string last_folder { get; set; default = ""; }
     public bool include_subfolders { get; set; default = false; }
     public int sort_mode { get; set; default = 0; }
+    public int preview_quality { get; set; default = 0; }
+    public bool use_proxies { get; set; default = true; }
     public int left_pane_width { get; set; default = 290; }
     public int right_pane_width { get; set; default = 330; }
     public string[] favorite_folders = {};
@@ -76,6 +78,8 @@ public class AppConfig : Object {
             if (obj.has_member ("last_folder")) last_folder = obj.get_string_member ("last_folder");
             if (obj.has_member ("include_subfolders")) include_subfolders = obj.get_boolean_member ("include_subfolders");
             if (obj.has_member ("sort_mode")) sort_mode = (int) obj.get_int_member ("sort_mode");
+            if (obj.has_member ("preview_quality")) preview_quality = ((int) obj.get_int_member ("preview_quality")).clamp (0, 2);
+            if (obj.has_member ("use_proxies")) use_proxies = obj.get_boolean_member ("use_proxies");
             if (obj.has_member ("left_pane_width")) left_pane_width = (int) obj.get_int_member ("left_pane_width");
             if (obj.has_member ("right_pane_width")) right_pane_width = (int) obj.get_int_member ("right_pane_width");
             if (obj.has_member ("rename_presets")) {
@@ -106,6 +110,8 @@ public class AppConfig : Object {
         b.set_member_name ("last_folder"); b.add_string_value (last_folder);
         b.set_member_name ("include_subfolders"); b.add_boolean_value (include_subfolders);
         b.set_member_name ("sort_mode"); b.add_int_value (sort_mode);
+        b.set_member_name ("preview_quality"); b.add_int_value (preview_quality);
+        b.set_member_name ("use_proxies"); b.add_boolean_value (use_proxies);
         b.set_member_name ("left_pane_width"); b.add_int_value (left_pane_width);
         b.set_member_name ("right_pane_width"); b.add_int_value (right_pane_width);
         b.set_member_name ("rename_presets"); b.begin_array ();
