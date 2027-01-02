@@ -190,7 +190,7 @@ public class ExportDialog : Adw.Window {
     private uint target_bitrate_kbps () {
         int w = target_width ();
         uint base_kbps = (w >= 3840) ? 28000 : ((w >= 1920) ? 10000 : 5000);
-        if (qual_dd.selected == 0) return (uint) (base_kbps * 1.6);
+        if (qual_dd.selected == 0) return (uint) (base_kbps * 1.25);
         if (qual_dd.selected == 2) return (uint) (base_kbps * 0.55);
         return base_kbps;
     }
@@ -294,14 +294,10 @@ public class ExportDialog : Adw.Window {
                 tr.set_restriction_caps (Gst.Caps.from_string ("audio/x-raw,rate=48000,channels=2"));
             }
         }
-        render_tl.append_layer ();
-        render_tl.append_layer ();
-        render_tl.append_layer ();
-
+        var l_v2 = render_tl.append_layer ();
+        var l_v1 = render_tl.append_layer ();
+        var l_a1 = render_tl.append_layer ();
         var layers = render_tl.get_layers ();
-        var l_v2 = layers.nth_data (0);
-        var l_v1 = layers.nth_data (1);
-        var l_a1 = layers.nth_data (2);
 
         foreach (var c in project.clips) {
             if (!FileUtils.test (c.file_path, FileTest.EXISTS)) continue;

@@ -41,9 +41,12 @@ public class CineStudioWindow : Adw.ApplicationWindow {
         stack.add_titled_with_icon (editor_view, "editor", "Timeline Editor", "video-x-generic-symbolic");
         var title_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
         title_box.append (new Adw.ViewSwitcher () { stack = stack, policy = Adw.ViewSwitcherPolicy.WIDE });
-        var proj_lbl = new Gtk.Label ("Untitled Project") { ellipsize = Pango.EllipsizeMode.END, max_width_chars = 28 };
-        proj_lbl.add_css_class ("dim-label");
-        title_box.append (proj_lbl);
+        var proj_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6) { valign = Gtk.Align.CENTER };
+        proj_box.add_css_class ("project-badge");
+        proj_box.append (new Gtk.Image.from_icon_name ("folder-videos-symbolic"));
+        var proj_lbl = new Gtk.Label ("Untitled Project") { ellipsize = Pango.EllipsizeMode.END, max_width_chars = 32 };
+        proj_box.append (proj_lbl);
+        title_box.append (proj_box);
         editor_view.project_title_changed.connect ((t) => { proj_lbl.label = t; });
         header.set_title_widget (title_box);
         header.pack_end (build_menu_button ());

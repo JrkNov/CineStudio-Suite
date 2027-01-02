@@ -103,7 +103,10 @@ public class TimelineCanvas : Gtk.DrawingArea {
 
         var rmb = new Gtk.GestureClick () { button = 3, propagation_phase = Gtk.PropagationPhase.CAPTURE };
         rmb.pressed.connect ((n, x, y) => {
+            var hadj_keep = get_parent () as Gtk.Viewport;
+            double keep_x = (hadj_keep != null && hadj_keep.hadjustment != null) ? hadj_keep.hadjustment.value : -1.0;
             grab_focus ();
+            if (keep_x >= 0.0 && hadj_keep != null && hadj_keep.hadjustment != null) hadj_keep.hadjustment.value = keep_x;
             int edge;
             var hit = hit_test_clip (x, y, out edge);
             if (hit != null) {
@@ -138,7 +141,10 @@ public class TimelineCanvas : Gtk.DrawingArea {
 
         var drag = new Gtk.GestureDrag () { button = 1 };
         drag.drag_begin.connect ((x, y) => {
+            var hadj_keep = get_parent () as Gtk.Viewport;
+            double keep_x = (hadj_keep != null && hadj_keep.hadjustment != null) ? hadj_keep.hadjustment.value : -1.0;
             grab_focus ();
+            if (keep_x >= 0.0 && hadj_keep != null && hadj_keep.hadjustment != null) hadj_keep.hadjustment.value = keep_x;
             drag_start_x = x;
             drag_moved = false;
             snap_line_sec = -1.0;
@@ -168,11 +174,11 @@ public class TimelineCanvas : Gtk.DrawingArea {
                     selected_clips.clear ();
                     selected_clips.add (hit);
                 }
-            } else {
-                selected_clips.clear ();
             }
-            selected_clip = hit;
-            selection_changed (hit);
+            if (hit != null) {
+                selected_clip = hit;
+                selection_changed (hit);
+            }
             if (hit != null) {
                 orig_start_sec = hit.start_sec; orig_in_sec = hit.in_point_sec; orig_dur_sec = hit.duration_sec;
                 drag_mode = (edge == 1) ? 3 : ((edge == 2) ? 4 : 2);

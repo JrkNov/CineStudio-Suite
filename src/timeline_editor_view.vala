@@ -27,6 +27,7 @@ public class TimelineEditorView : Gtk.Box {
     private bool programmatic_scroll = false;
     private Gtk.ToggleButton follow_btn;
     private double preview_rate = 1.0;
+    private int64 ignore_pos_until_us = 0;
     private uint rebuild_timer_id = 0;
     private uint live_timer_id = 0;
     private Gee.HashMap<TimelineClip, GES.UriClip> ges_clip_map = new Gee.HashMap<TimelineClip, GES.UriClip> ();
@@ -50,9 +51,7 @@ public class TimelineEditorView : Gtk.Box {
         var hadj = timeline_scroll.get_hadjustment ();
         hadj.step_increment = 24.0;
         hadj.page_increment = 120.0;
-        hadj.value_changed.connect (() => {
-            if (!programmatic_scroll && follow_btn != null && follow_btn.active) follow_btn.active = false;
-        });
+
         tl_box.append (timeline_scroll);
         canvas.context_menu_requested.connect (show_clip_menu);
         canvas.empty_space_menu_requested.connect (show_empty_space_menu);
@@ -107,7 +106,7 @@ public class TimelineEditorView : Gtk.Box {
         var exp_b = new Gtk.Button.with_label ("Export Video...") { tooltip_text = "Render timeline to MP4, MKV, or WebM" };
         exp_b.add_css_class ("suggested-action");
         exp_b.clicked.connect (open_export_dialog);
-        bar.append (follow_btn); bar.append (zout_b); bar.append (zin_b); bar.append (fit_b);
+        bar.append (follow_btn); bar.append (zout_b); bar.append (zin_b); bar.append (fit_b); 
         bar.append (new Gtk.Separator (Gtk.Orientation.VERTICAL));
         bar.append (exp_b);
         Gtk.Button[] tbtns = { new_b, open_b, save_b, save_as_b, undo_b, redo_b, split_b, del_b, gap_b, paste_fx_b, aud_b, zout_b, zin_b, fit_b, exp_b };
@@ -552,15 +551,17 @@ public class TimelineEditorView : Gtk.Box {
     public void schedule_live_update () {
         if (ges_timeline == null || ges_pipeline == null) { schedule_ges_rebuild (); return; }
         if (live_timer_id != 0) Source.remove (live_timer_id);
-        live_timer_id = Timeout.add (45, () => {
+        live_timer_id = Timeout.add (220, () => {
             live_timer_id = 0;
             if (ges_timeline == null || ges_pipeline == null) return false;
             Gst.State st, pend;
             ges_pipeline.set_state (Gst.State.PAUSED);
             ges_pipeline.get_state (out st, out pend, 80 * Gst.MSECOND);
             play_btn.icon_name = "media-playback-start-symbolic";
+            var l_txt = ges_timeline.get_layers ().nth_data (0);
+            if (l_txt != null) FilterEngine.populate_text_layer (l_txt, project, 854, 480);
             foreach (var entry in ges_clip_map.entries) {
-                FilterEngine.update_live_properties (entry.value, entry.key, project.width, project.height);
+                FilterEngine.update_live_properties (entry.value, entry.key, 854, 480);
             }
             ges_timeline.commit ();
             seek_to (canvas.playhead_sec);
@@ -602,7 +603,11 @@ public class TimelineEditorView : Gtk.Box {
         } catch (Error e) {}
         var bus = pipe.get_bus ();
         bus.add_watch (Priority.DEFAULT, (b, msg) => {
-            if (msg.type == Gst.MessageType.ELEMENT) {
+            if (msg.type == Gst.MessageType.EOS) {
+                if (ges_pipeline != null) ges_pipeline.set_state (Gst.State.PAUSED);
+                play_btn.icon_name = "media-playback-start-symbolic";
+                vu_left_db = -60.0; vu_right_db = -60.0; vu_meter.queue_draw ();
+            } else if (msg.type == Gst.MessageType.ELEMENT) {
                 unowned Gst.Structure? st = msg.get_structure ();
                 if (st != null && st.get_name () == "level") {
                     unowned GLib.ValueArray? peaks = st.get_value ("peak") as GLib.ValueArray;
@@ -623,9 +628,10 @@ public class TimelineEditorView : Gtk.Box {
             ges_timeline.set_auto_transition (true);
             foreach (var tr in ges_timeline.get_tracks ()) {
                 if (tr.track_type == GES.TrackType.VIDEO) {
-                    tr.set_restriction_caps (Gst.Caps.from_string ("video/x-raw,format=RGBA,width=1920,height=1080,framerate=30/1"));
+                    tr.set_restriction_caps (Gst.Caps.from_string ("video/x-raw,format=RGBA,width=854,height=480,framerate=20/1"));
                 }
             }
+            ges_timeline.append_layer ();
             ges_timeline.append_layer ();
             ges_timeline.append_layer ();
             ges_timeline.append_layer ();
@@ -654,13 +660,22 @@ public class TimelineEditorView : Gtk.Box {
             }
         }
         ges_clip_map.clear ();
-        var l_v2 = layers.nth_data (0);
-        var l_v1 = layers.nth_data (1);
-        var l_a1 = layers.nth_data (2);
+        var l_txt = layers.nth_data (0);
+        var l_v2 = layers.nth_data (1);
+        var l_v1 = layers.nth_data (2);
+        var l_a1 = layers.nth_data (3);
+        FilterEngine.populate_text_layer (l_txt, project, 854, 480);
         foreach (var c in project.clips) {
+            if (!FileUtils.test (c.file_path, FileTest.EXISTS)) continue;
             try {
                 string uri = Filename.to_uri (c.file_path);
-                var clip = new GES.UriClip (uri);
+                GES.UriClip? clip = null;
+                try {
+                    var asset = new GES.UriClipAsset.request_sync (uri);
+                    if (asset != null) clip = asset.extract () as GES.UriClip;
+                } catch (Error ae) {}
+                if (clip == null) clip = new GES.UriClip (uri);
+                if (clip == null) continue;
                 clip.set_start ((Gst.ClockTime) (c.start_sec * Gst.SECOND));
                 clip.set_inpoint ((Gst.ClockTime) (c.in_point_sec * Gst.SECOND));
                 clip.set_duration ((Gst.ClockTime) (c.duration_sec * Gst.SECOND));
@@ -668,7 +683,7 @@ public class TimelineEditorView : Gtk.Box {
                 else if (c.track_index == 2) l_a1.add_clip (clip);
                 else l_v1.add_clip (clip);
                 ges_clip_map[c] = clip;
-                FilterEngine.apply_clip_filters (clip, c, project.width, project.height);
+                FilterEngine.apply_clip_filters (clip, c, 854, 480);
             } catch (Error e) {}
         }
         ges_timeline.commit ();
@@ -719,6 +734,7 @@ public class TimelineEditorView : Gtk.Box {
     }
 
     public void seek_to (double sec) {
+        ignore_pos_until_us = get_monotonic_time () + 200000;
         canvas.playhead_sec = double.max (0.0, sec);
         update_timecode_label (canvas.playhead_sec);
         if (ges_pipeline != null) {
@@ -777,20 +793,27 @@ public class TimelineEditorView : Gtk.Box {
         var dlg = new Adw.Window () { transient_for = get_root () as Gtk.Window, modal = true, title = "Insert Gap", default_width = 320, default_height = 160 };
         var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) { margin_start = 16, margin_end = 16, margin_top = 16, margin_bottom = 16 };
         box.append (new Gtk.Label ("Gap duration in seconds:") { xalign = 0.0f });
-        var sp = new Gtk.SpinButton.with_range (0.2, 60.0, 0.5) { digits = 1, value = 2.0 };
+        var sp = new Gtk.SpinButton.with_range (0.2, 60.0, 0.5) { digits = 1, value = 2.0, activates_default = true };
         var ok = new Gtk.Button.with_label ("Insert Gap"); ok.add_css_class ("suggested-action");
+        var sp_kc = new Gtk.EventControllerKey () { propagation_phase = Gtk.PropagationPhase.CAPTURE };
+        sp_kc.key_pressed.connect ((kv, kc, st) => {
+            if (kv == Gdk.Key.Return || kv == Gdk.Key.KP_Enter) { ok.clicked (); return true; }
+            return false;
+        });
+        sp.add_controller (sp_kc);
         ok.clicked.connect (() => {
-            double g = sp.value;
+            sp.update (); double g = sp.value;
+            double cut_t = target.start_sec;
             project.push_undo ();
             foreach (var c in project.clips) {
-                if (c.track_index == target.track_index && c.start_sec >= target.start_sec - 0.01) c.start_sec += g;
+                if (c == target || c.start_sec >= cut_t - 0.01) c.start_sec += g;
             }
             dlg.close ();
             canvas.update_canvas_width (); canvas.queue_draw (); rebuild_ges_timeline ();
             notify_msg (@"Inserted $(g)s gap");
         });
         box.append (sp); box.append (ok);
-        dlg.set_content (box); dlg.present ();
+        dlg.set_default_widget (ok); dlg.set_content (box); dlg.present ();
     }
 
     private void save_project_dialog () {

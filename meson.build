@@ -1,4 +1,4 @@
-project('cinestudio', ['c', 'vala'], version: '0.6.0', default_options: ['warning_level=2'])
+project('cinestudio', ['c', 'vala'], version: '0.6.8', default_options: ['warning_level=2'])
 
 cc = meson.get_compiler('c')
 deps = [
